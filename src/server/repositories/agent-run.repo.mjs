@@ -39,18 +39,23 @@ export function createAgentRunRepository(db) {
     // Writes a run and its steps as they are now. A run is written when it stops to wait for
     // the person and again when it ends, so both the row and its steps may already exist.
     // Call inside a transaction so a run is never stored without its steps.
-    save({id, ownerId, claimId, arm, endedBy, planCount, startedAt, endedAt, userAction = '', pausedState = '', startedBy = 'person', steps}) {
-      db.prepare(`INSERT INTO agent_runs(id, owner_id, claim_id, arm, ended_by, step_count, plan_count, started_at, ended_at, user_action, paused_state, started_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    save({id, ownerId, claimId, arm, endedBy, planCount, startedAt, endedAt, userAction = '', pausedState = '', startedBy = 'person', timedKey = null, steps}) {
+      db.prepare(`INSERT INTO agent_runs(id, owner_id, claim_id, arm, ended_by, step_count, plan_count, started_at, ended_at, user_action, paused_state, started_by, timed_key)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET ended_by = excluded.ended_by, step_count = excluded.step_count, plan_count = excluded.plan_count,
           ended_at = excluded.ended_at, user_action = excluded.user_action, paused_state = excluded.paused_state`)
-        .run(id, ownerId, claimId, arm, endedBy, steps.length, planCount, startedAt, endedAt, userAction, pausedState, startedBy);
+        .run(id, ownerId, claimId, arm, endedBy, steps.length, planCount, startedAt, endedAt, userAction, pausedState, startedBy, timedKey);
       const saveStep = db.prepare(`INSERT INTO agent_steps(id, owner_id, run_id, seq, tool, target, reason, ok, error_code, ms, decision)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO NOTHING`);
       for (const step of steps) {
         saveStep.run(step.id, ownerId, id, step.seq, step.tool, step.target, step.reason, step.ok ? 1 : 0, step.errorCode, step.ms, step.decision ?? '');
       }
+    },
+
+    hasTimedReview(ownerId, claimId, startedBy, timedKey) {
+      return !!db.prepare('SELECT 1 FROM agent_runs WHERE owner_id = ? AND claim_id = ? AND started_by = ? AND timed_key = ?')
+        .get(ownerId, claimId, startedBy, timedKey);
     },
 
     // The run that is stopped on a proposal for this claim, with what it needs to go on.

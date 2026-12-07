@@ -1,7 +1,12 @@
 // Deterministic provider for tests and offline development (AI_PROVIDER=fake).
 // Pass responders to override one capability, e.g. to return bad output.
 const DEFAULT_RESPONDERS = {
-  draft: () => ({
+  draft: request => request.parts[0].text.includes('"timedReview": "no_reply"') ? {
+    subject: 'Follow-up on the request',
+    body: 'Hello Support,\n\nI am following up on my previous message. Could you let me know the status of my request and what I should do next?\n\nThank you,\n[이름]',
+    summaryKo: '전에 보낸 요청의 진행 상황을 묻는 메시지입니다.',
+    missingInfo: ['보내는 사람 이름'],
+  } : ({
     subject: 'Request for a refund - Order EG-2026-1001',
     body: 'Hello Support,\n\nOne of the two USB-C hubs from order EG-2026-1001 does not power on. I would like to request a refund for the defective unit. Please let me know which evidence you need.\n\nThank you,\n[이름]',
     summaryKo: '불량 1개에 대한 환불을 요청하고 필요한 증빙을 묻는 메일입니다.',
@@ -85,7 +90,8 @@ const DEFAULT_RESPONDERS = {
       }
       return stop('자료에서 읽은 값이 저장된 주문 정보와 달라요. 틀린 정보로 글을 쓰지 않으려고 여기서 멈춰요.', '신청 내용의 주문번호 · 주문일 · 통화가 자료와 맞는지 먼저 확인해 주세요.');
     }
-    if (!ran('write_draft') && (claim.savedMessages === 0 || claim.latestMessage?.outOfDate || claim.sellerReplies.length > 0)) {
+    const timedFollowUp = claim.timedReview && claim.latestMessage?.markedAsSentAt;
+    if (!ran('write_draft') && (timedFollowUp || claim.savedMessages === 0 || claim.latestMessage?.outOfDate || claim.sellerReplies.length > 0)) {
       return choose('write_draft', {}, '확인할 자료와 답장을 다 봤어요. 이제 쇼핑몰에 보낼 글이 필요해요.');
     }
     const draft = steps.find(step => step.tool === 'write_draft' && step.ok);

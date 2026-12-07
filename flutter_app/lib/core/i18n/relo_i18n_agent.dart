@@ -292,6 +292,18 @@ extension ReloAgentStrings on ReloStrings {
             'ショップの返信が保存されたので、AIが自分で始めました。',
             '保存了店铺的回复，AI 自己开始了。',
           ),
+        'deadline' => _a(
+            '쇼핑몰이 정한 마감이 다가와 AI가 확인했어요.',
+            'The AI checked this case because the seller’s deadline is approaching.',
+            'ショップが指定した期限が近づいたため、AIが確認しました。',
+            '商家设定的截止日期临近，AI 已查看此事项。',
+          ),
+        'no_reply' => _a(
+            '메시지를 보낸 지 3일이 지났고, 여기에 저장된 새 답장이 없어 AI가 확인했어요.',
+            'The AI checked this case because at least three days have passed since the message was sent and no newer reply is saved here.',
+            '送信から3日が経ち、新しい返信が保存されていないため、AIが確認しました。',
+            '消息发送已满三天，此处还没有保存新回复，AI 已查看此事项。',
+          ),
         _ => '',
       };
 
@@ -311,16 +323,16 @@ extension ReloAgentStrings on ReloStrings {
 
   // ── 스스로 시작하기 ─────────────────────────────────────────────────
   String get agAutoOffNote => _a(
-        '켜 두면 신청하거나, 자료를 올리거나, 답장을 저장했을 때 AI가 스스로 시작해요. 그때 이 건의 내용과 올려 둔 자료가 Google의 AI로 보내져요. 고치거나 저장하는 일은 그때도 먼저 물어봐요. 허락을 기다리는데 한동안 답이 없으면, 인증해 둔 이메일로 한 번 알려 드려요.',
-        'Turn this on and the AI starts on its own when you file a request, add a file or save a reply. The details of this case and the files you added are then sent to Google\'s AI. It still asks you first before it changes or saves anything. If it is left waiting for your OK for a while, it emails you once at your verified address.',
-        'オンにすると、申請したとき・資料を追加したとき・返信を保存したときにAIが自分で始めます。そのとき、この件の内容と追加した資料がGoogleのAIに送られます。内容を直したり保存したりする前には、そのときも必ず確認します。許可を待ったまましばらくお返事がないときは、確認済みのメールアドレスに一度だけお知らせします。',
-        '打开后，在你提交申请、添加资料或保存回复时，AI 会自己开始。那时这件事的内容和你添加的资料会发送给 Google 的 AI。修改或保存内容之前，仍然会先问你。如果等你同意等了一段时间仍没有回答，会向你已验证的邮箱发一封提醒邮件。',
+        '켜 두면 신청·자료 추가·답장 저장 때, 마감이 3일 이내로 다가올 때, 보낸 지 72시간이 지나도 새 답장이 저장되지 않았을 때 AI가 살펴봐요. 이때 건의 내용과 자료가 Google의 AI로 보내져요. 고치거나 저장하기 전에 허락을 구하고, 한동안 답이 없으면 인증된 이메일로 알려 드려요.',
+        'The AI checks cases when you file a request, add a file or save a reply, when a deadline is within three days, or when 72 hours pass without a newer saved reply. Case details and files may be sent to Google\'s AI. The AI asks before changing or saving anything and can remind you at your verified email address.',
+        '申請・資料の追加・返信の保存があったとき、期限まで3日以内になったとき、送信から72時間たっても新しい返信が保存されていないときにAIが確認します。申請内容や資料はGoogleのAIに送られることがあります。変更や保存には許可が必要で、確認済みのメールアドレスにお知らせすることがあります。',
+        '提交申请、添加资料、保存回复、距离截止日期三天以内，或发送满 72 小时仍未保存新回复时，AI 会查看此事项。事项内容和资料可能会发送给 Google 的 AI。更改或保存前会征求你的同意，也可能向你已验证的邮箱发送提醒。',
       );
   String get agAutoOnNote => _a(
-        '스스로 시작하기가 켜져 있어요. 신청하거나, 자료를 올리거나, 답장을 저장하면 AI가 알아서 살펴보고, 허락이 필요한 일은 여기서 기다려요.',
-        'Starting on its own is on. When you file a request, add a file or save a reply, the AI looks into it by itself, and anything that needs your OK waits here.',
-        '「自分で始める」がオンです。申請・資料の追加・返信の保存があるとAIが自分で確認し、許可が必要なことはここで待ちます。',
-        '“自己开始”已打开。提交申请、添加资料或保存回复后，AI 会自己查看，需要你同意的事会在这里等你。',
+        'AI가 새 신청·자료·답장과 다가오는 마감, 오래 기다린 답장을 살펴봐요. 허락이 필요한 일은 여기서 기다려요.',
+        'The AI checks new requests, files and replies, approaching deadlines, and replies you have been waiting for. Anything that needs your approval waits here.',
+        'AIが新しい申請・資料・返信、近づいた期限、長く待っている返信を確認します。許可が必要なことはここで待ちます。',
+        'AI 会查看新申请、新资料、新回复、临近的截止日期和等待较久的回复。需要你同意的事会在这里等你。',
       );
   String get agAutoTurnOn => _a(
         '스스로 시작하기 켜기',

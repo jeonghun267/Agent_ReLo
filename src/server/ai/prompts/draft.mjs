@@ -1,5 +1,6 @@
 import {toDecimal} from '../../domain/money.mjs';
 import {CLAIM_KINDS} from '../../domain/claim.mjs';
+import {latestSentDraft} from '../../domain/agent-timing.mjs';
 import {requiredString, stringList, factsBlock} from '../output.mjs';
 
 const SYSTEM = `You write customer-service emails in English for a consumer living in Korea who bought a product from an overseas seller and now needs a refund, an exchange, or a repair.
@@ -27,8 +28,12 @@ const SCHEMA = {
 };
 
 const REQUEST = {refund: 'refund', exchange: 'exchange', repair: 'repair'};
+const TIMED_INSTRUCTIONS = {
+  deadline: 'Write a message that addresses the saved seller deadline and their request. Ask about the next step or how to supply evidence if that is still unclear. Do not claim that evidence is attached, has been sent, or satisfies the request.',
+  no_reply: 'Write a brief follow-up to the message the consumer marked as sent. Refer to the sent date and order number when recorded and ask for an update or the next step. Do not introduce this as a new request or claim that no reply arrived outside the app.',
+};
 
-export function buildDraftRequest(claim) {
+export function buildDraftRequest(claim, startedBy) {
   const money = minor => minor === null ? null : `${claim.currency} ${toDecimal(minor, claim.currency)}`;
   const facts = {
     request: REQUEST[claim.kind],
@@ -45,10 +50,14 @@ export function buildDraftRequest(claim) {
     problemInEnglishByUser: claim.issueEnglish || null,
     evidenceFiles: claim.files.map(file => file.name),
     previousSellerReplies: claim.replies.slice(0, 3).map(reply => reply.body.slice(0, 1500)),
+    ...(startedBy === 'deadline' ? {
+      timedReview: startedBy, sellerDeadline: claim.deadline, sellerDeadlineZone: claim.deadlineZone, sellerDeadlineQuote: claim.deadlineQuote,
+    } : {}),
+    ...(startedBy === 'no_reply' ? {timedReview: startedBy, previousMessageSentAt: latestSentDraft(claim.drafts)?.submittedAt ?? null} : {}),
   };
   return {
     capability: 'draft',
-    system: SYSTEM,
+    system: Object.hasOwn(TIMED_INSTRUCTIONS, startedBy) ? `${SYSTEM}\n- ${TIMED_INSTRUCTIONS[startedBy]}` : SYSTEM,
     parts: [{text: factsBlock('claim_facts', facts)}],
     schema: SCHEMA,
     temperature: 0.3,

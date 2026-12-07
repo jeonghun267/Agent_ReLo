@@ -309,7 +309,13 @@ export interface AgentPending {
 }
 
 /** What started a run: the person's button, or something that happened on the claim. */
-export type AgentStartedBy = "person" | "filed" | "file" | "reply";
+export type AgentStartedBy =
+	| "person"
+	| "filed"
+	| "file"
+	| "reply"
+	| "deadline"
+	| "no_reply";
 
 export interface AgentRunResponse {
 	runId: string;

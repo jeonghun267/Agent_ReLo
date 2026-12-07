@@ -17,11 +17,12 @@ export function createAccountService(ctx) {
 
   // "맡겨 두기": the agent may start by itself when something happens on a claim. It is a
   // separate choice from the AI consent, because it sends data to the AI without a press each time.
-  function setAgentAuto(ownerId, on) {
+  function setAgentAuto(ownerId, on, locale) {
     const user = repos.users.findById(ownerId);
     reject(on && !user.aiConsentAt, 'AI에게 맡겨 두려면 먼저 AI 처리에 동의해 주세요.', 'ai_consent_required', 403);
     const at = nowIso();
-    repos.users.setAgentAuto(ownerId, on ? (user.agentAutoAt ?? at) : null, at);
+    const selectedLocale = on && ['ko', 'en', 'ja', 'zh'].includes(locale) ? locale : null;
+    repos.users.setAgentAuto(ownerId, on ? (user.agentAutoAt ?? at) : null, at, selectedLocale);
     return repos.users.findById(ownerId);
   }
 
@@ -41,7 +42,7 @@ export function createAccountService(ctx) {
     return {
       format: 'relo-export-v1',
       exportedAt: nowIso(),
-      user: {email: user.email, name: user.name, createdAt: user.createdAt, emailVerifiedAt: user.emailVerifiedAt, aiConsentAt: user.aiConsentAt, agentAutoAt: user.agentAutoAt, noticeMailOffAt: user.noticeMailOffAt},
+      user: {email: user.email, name: user.name, createdAt: user.createdAt, emailVerifiedAt: user.emailVerifiedAt, aiConsentAt: user.aiConsentAt, agentAutoAt: user.agentAutoAt, agentAutoLocale: user.agentAutoLocale, noticeMailOffAt: user.noticeMailOffAt},
       claims: repos.claims.listAllRows(ownerId).map(row => claims.toView(ownerId, row)),
       files: repos.files.listAllWithBytes(ownerId).map(({bytes, ...meta}) => ({...meta, base64: bytes.toString('base64')})),
       // Each time the AI chose its own steps for a claim: which tools, in what order, and why.
