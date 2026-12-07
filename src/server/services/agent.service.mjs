@@ -4,6 +4,7 @@ import {toDecimal} from '../domain/money.mjs';
 import {signAs} from '../domain/draft-template.mjs';
 import {transaction} from '../repositories/db.mjs';
 import {CLOSED_STATES} from '../domain/claim.mjs';
+import {deadlineIsNear, latestSentDraft, timedReviewWindow} from '../domain/agent-timing.mjs';
 import {ACTION_TOOLS} from '../ai/prompts/plan.mjs';
 import {agentWaitingMessage} from '../mail/messages.mjs';
 
@@ -33,7 +34,7 @@ import {agentWaitingMessage} from '../mail/messages.mjs';
 const FIXABLE = ['orderRef', 'orderedOn'];
 const MEMORY_RUNS = 2;
 // What can start a run: the person's button, or an event on the claim.
-export const STARTED_BY = ['person', 'filed', 'file', 'reply'];
+export const STARTED_BY = ['person', 'filed', 'file', 'reply', 'deadline', 'no_reply'];
 
 export function createAgentService({db, repos, config, claims, drafts, ai, mail, logger = console}) {
   const maxSteps = config.ai.agentMaxSteps;
@@ -47,7 +48,7 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
     read_evidence: (user, claimId, plan) => ai.extract(user, claimId, {fileId: plan.fileId}),
     // The reply text comes from the saved claim, not from the model: it only named the reply.
     analyze_reply: (user, claimId, plan, view) => ai.analyzeReply(user, claimId, {body: view.replies.find(reply => reply.id === plan.replyId).body}),
-    write_draft: (user, claimId) => ai.draft(user, claimId),
+    write_draft: (user, claimId, _plan, _view, startedBy) => ai.draft(user, claimId, startedBy),
   };
 
   // Saved facts the order document disagrees with, against the claim as it is now. The planner
@@ -77,7 +78,7 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
 
   // Runs one chosen reading tool. An AI failure is kept as a failed step instead of ending the
   // run: the next choice sees it and can go another way. Anything else is a bug and is thrown.
-  async function read(user, view, plan, seq) {
+  async function read(user, view, plan, seq, startedBy) {
     const began = Date.now();
     const step = {
       id: newId(), seq, tool: plan.tool, reason: plan.reason,
@@ -85,7 +86,7 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
       decision: '', changes: [], atVersion: view.version,
     };
     try {
-      const result = await READERS[plan.tool](user, view.id, plan, view);
+      const result = await READERS[plan.tool](user, view.id, plan, view, startedBy);
       return {
         ...step, ok: true, errorCode: '', message: '', ms: Date.now() - began, result,
         mismatches: plan.tool === 'read_evidence' ? mismatches(view, result.suggestion) : [],
@@ -183,7 +184,7 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
       id: state.runId, ownerId: user.id, claimId: state.claimId, arm: 'C', endedBy, planCount: state.planCount,
       startedAt: state.startedAt, endedAt: nowIso(), userAction: userAction ?? '', startedBy: state.startedBy ?? 'person',
       // Kept only while the run waits; a finished run holds no copy of what it read or wrote.
-      pausedState: endedBy === 'waiting' ? JSON.stringify(state) : '',
+      pausedState: endedBy === 'waiting' ? JSON.stringify(state) : '', timedKey: state.timedKey,
       steps: state.steps.map(step => ({
         id: step.id, seq: step.seq, tool: step.tool, target: step.fileId ?? step.replyId ?? '', reason: step.reason,
         ok: step.ok, errorCode: step.errorCode, ms: step.ms, decision: step.decision,
@@ -255,7 +256,7 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
         return respond(state, null);
       }
 
-      const step = await read(user, view, plan, state.steps.length + 1);
+      const step = await read(user, view, plan, state.steps.length + 1, state.startedBy);
       state.steps.push(step);
       if (step.errorCode === 'ai_rate_limited') {
         endedBy = 'rate_limited';
@@ -274,6 +275,8 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
   const timers = new Map(); // claims where a start is scheduled: key -> {timer, startedBy, locale}
   const queued = new Map(); // an event that arrived during a run: key -> {startedBy, locale}
   const skipped = new Set(); // claims where a start by itself was held back by the hourly limit
+  let dueCheck;
+  let stopping = false;
 
   function unschedule(key) {
     clearTimeout(timers.get(key)?.timer);
@@ -296,7 +299,7 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
     }
   }
 
-  async function start(user, claimId, {locale, startedBy = 'person'} = {}) {
+  async function start(user, claimId, {locale, startedBy = 'person', timedKey} = {}) {
     claims.detail(user.id, claimId);
     reject(ai.remaining(user) < callsPerRun,
       `AI가 스스로 살펴보려면 한 번에 최대 ${callsPerRun}번을 써요. 지금은 남은 횟수가 모자라니 잠시 후 다시 시도하세요.`, 'ai_rate_limited', 429);
@@ -304,9 +307,9 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
     skipped.delete(keyOf(user.id, claimId));
     const startedAt = nowIso();
     // A proposal the person never answered is closed: only one run per claim waits at a time.
-    transaction(db, () => repos.agentRuns.abandonWaiting(user.id, claimId, startedAt));
+    if (!timedKey) transaction(db, () => repos.agentRuns.abandonWaiting(user.id, claimId, startedAt));
     return advance(user, {
-      runId: newId(), claimId, startedAt, startedBy, locale, planCount: 0, steps: [], seen: [], pending: null,
+      runId: newId(), claimId, startedAt, startedBy, timedKey, locale, planCount: 0, steps: [], seen: [], pending: null,
       memory: repos.agentRuns.recentForClaim(user.id, claimId, MEMORY_RUNS).map(forMemory),
     });
   }
@@ -338,6 +341,7 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
   // moment later; several events in a row make one run, named after the first of them.
   // Never throws: the event that woke it is already saved and must not fail because of this.
   function wake(ownerId, claimId, startedBy, locale) {
+    if (stopping) return;
     try {
       const user = repos.users.findById(ownerId);
       if (!user?.agentAutoAt || !user.aiConsentAt || !ai.status().enabled) return;
@@ -388,6 +392,56 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
     const key = keyOf(ownerId, claimId);
     return busy.has(key) || timers.has(key) || queued.has(key);
   };
+
+  // Re-read due work from saved dates. A timed run is recorded against the deadline or sent draft
+  // it reviewed, so subsequent sweeps (including after a restart) don't repeat that work.
+  async function reviewDue(now) {
+    const {earliestDate, latestDate, replyCutoff} = timedReviewWindow(now);
+    const candidates = repos.claims.listTimedReviewCandidates(earliestDate, latestDate, replyCutoff);
+    let started = 0;
+    for (const {id, ownerId} of candidates) {
+      if (stopping) break;
+      if (isWorking(ownerId, id) || repos.agentRuns.findWaiting(ownerId, id)) continue;
+      const user = repos.users.findById(ownerId);
+      const claim = repos.claims.findRow(ownerId, id);
+      if (!user?.agentAutoAt || !user.aiConsentAt || !claim || claim.state === 'recovered' || CLOSED_STATES.includes(claim.state)) continue;
+      const reasons = [];
+      const {deadline, deadlineZone} = claim.payload;
+      if (deadlineIsNear(deadline, deadlineZone, now)) reasons.push(['deadline', deadline]);
+      if (claim.state === 'awaiting') {
+        const sent = latestSentDraft(repos.drafts.listForClaim(ownerId, id));
+        const replies = claim.payload.replies ?? [];
+        if (sent && sent.submittedAt <= replyCutoff && !replies.some(reply => reply.recordedAt >= sent.submittedAt)) {
+          reasons.push(['no_reply', sent.id]);
+        }
+      }
+      const reason = reasons.find(([kind, key]) => !repos.agentRuns.hasTimedReview(ownerId, id, kind, key));
+      if (!reason) continue;
+      const [startedBy, timedKey] = reason;
+      const key = keyOf(ownerId, id);
+      try {
+        if (ai.remaining(user) < callsPerRun + autoReserve) {
+          skipped.add(key);
+          continue;
+        }
+        await exclusive(ownerId, id, () => start(user, id, {startedBy, timedKey, locale: user.agentAutoLocale}));
+        started += 1;
+      } catch (error) {
+        if (error.code === 'ai_rate_limited') skipped.add(key);
+        else logger.error(error);
+      }
+    }
+    return started;
+  }
+
+  function checkDue(now = Date.now()) {
+    if (stopping || !ai.status().enabled) return Promise.resolve(0);
+    dueCheck ??= reviewDue(now).catch(error => {
+      logger.error(error);
+      return 0;
+    }).finally(() => { dueCheck = null; });
+    return dueCheck;
+  }
 
   // What the screen shows when the claim is opened: whether the agent is at work right now, a
   // proposal still waiting for an answer, and the last finished run (what the agent did before
@@ -459,11 +513,13 @@ export function createAgentService({db, repos, config, claims, drafts, ai, mail,
   }
 
   // On shutdown: nothing more starts by itself.
-  function stop() {
+  async function stop() {
+    stopping = true;
     for (const key of [...timers.keys()]) unschedule(key);
     queued.clear();
     skipped.clear();
+    await dueCheck;
   }
 
-  return {run, decide, overview, waitingList, wake, notifyWaiting, stop, maxSteps};
+  return {run, decide, overview, waitingList, wake, checkDue, notifyWaiting, stop, maxSteps};
 }

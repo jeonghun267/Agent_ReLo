@@ -1,5 +1,6 @@
 import {toDecimal} from '../../domain/money.mjs';
 import {todayIso} from '../../domain/primitives.mjs';
+import {latestSentDraft} from '../../domain/agent-timing.mjs';
 import {requiredString, optionalString, factsBlock, badOutput} from '../output.mjs';
 
 // The choice at the heart of the agent loop: given the goal, the saved claim, what earlier
@@ -30,6 +31,8 @@ Tools that change the saved claim. You only propose them: the app shows the cons
 Rules:
 - Look at <claim> (the saved facts as they are now; it is read again after every approved change), <steps_so_far> (this run) and <earlier_runs> (what you did before on this claim and what the consumer decided). Choose the single most useful next tool, with the id it needs, or set done to true.
 - <claim>.thisRunStarted says why this run began: the consumer asked for it, or it began by itself because something happened on the claim. When it began by itself, deal with what happened first (the new file, the new reply). The consumer is not watching then: userAction is what they will read when they come back.
+- For a deadline review, start with the seller's recorded deadline and wording. Identify what evidence the seller asked for, which files are available, and what the consumer still needs to provide. Prepare a relevant message using write_draft if the consumer needs one. If no draft is needed, give a specific next step in userAction. Do not assume a file satisfies the request from its name alone.
+- For a no-reply review, a message was marked as sent at least 72 hours ago and no newer seller reply is recorded here. Use write_draft for a brief follow-up if there is no current unsent draft. When handing back to the consumer, ask them to check the seller's actual inbox or message thread before sending. Do not claim the seller has not replied outside ReLo.
 - Choose a tool only when its result would move the claim toward the goal or change what the consumer should do next. Do not run every tool out of habit, and never repeat a tool on the same file or reply.
 - If a read_evidence step lists orderRef or orderedOn under differsFromSaved, propose fix_order_facts for that file before writing anything. Do not write a draft on facts that look wrong. If the difference is in the currency, or the consumer declined the fix, stop: set done to true and say what the consumer should check.
 - After write_draft succeeds, propose save_draft. The sender's name is filled in from the consumer's account when the draft is saved, so a missing name is no reason to wait. If stillMissing lists anything else that only the consumer knows, stop instead and say what to fill in.
@@ -69,6 +72,8 @@ const STARTED = {
   filed: 'It began by itself: the consumer has just filed this request.',
   file: 'It began by itself: the consumer has just added a file to this claim.',
   reply: 'It began by itself: the consumer has just recorded a reply from the seller.',
+  deadline: 'It began by itself: the saved seller deadline is within three days.',
+  no_reply: 'It began by itself: at least 72 hours have passed since the consumer marked the latest message sent, with no newer seller reply recorded here.',
 };
 
 // What the planner sees of the claim: the goal, the saved facts and which files, replies and
@@ -93,6 +98,9 @@ function claimFacts(claim, startedBy) {
     problemDescribed: Boolean(claim.issue),
     problemAlsoInEnglish: Boolean(claim.issueEnglish),
     sellerDeadline: claim.deadline ?? null,
+    ...(startedBy === 'deadline' ? {sellerDeadlineZone: claim.deadlineZone, sellerDeadlineQuote: claim.deadlineQuote} : {}),
+    ...(startedBy === 'no_reply' ? {latestSentAt: latestSentDraft(claim.drafts)?.submittedAt ?? null} : {}),
+    ...(['deadline', 'no_reply'].includes(startedBy) ? {timedReview: startedBy} : {}),
     files: claim.files.map(file => ({fileId: file.id, name: file.name, type: file.mime, usedAsProofOfReceipt: file.usedAsProof})),
     sellerReplies: claim.replies.slice(0, 5).map(reply => ({
       replyId: reply.id,

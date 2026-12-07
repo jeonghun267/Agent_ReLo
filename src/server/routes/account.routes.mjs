@@ -7,7 +7,7 @@ export function registerAccountRoutes(router, {services}) {
   // Leaves the person's claims to the agent, or takes them back ({on: true | false}).
   router.post('/api/account/agent-auto', async ctx => {
     const {on} = await ctx.json();
-    return {body: {user: services.account.setAgentAuto(ctx.user.id, on === true)}};
+    return {body: {user: services.account.setAgentAuto(ctx.user.id, on === true, ctx.header('x-relo-locale'))}};
   });
 
   // Notice emails on or off ({on: true | false}). The account emails are not affected.

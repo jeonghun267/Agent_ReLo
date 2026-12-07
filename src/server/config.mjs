@@ -96,6 +96,7 @@ export function loadConfig(env = process.env) {
       // How long the agent waits after an event before it starts by itself, so that several
       // events in a row (the files of a new request) make one run.
       agentAutoDelayMs: integer(env.AGENT_AUTO_DELAY_MS, 4000, 'AGENT_AUTO_DELAY_MS'),
+      agentDueSweepMs: Math.max(1, integer(env.AGENT_DUE_SWEEP_MS, 60_000, 'AGENT_DUE_SWEEP_MS')),
       // How long a run that started by itself may wait for the person's answer before one
       // email tells them. Long enough that someone who is at the screen is not emailed.
       agentNoticeDelayMs: integer(env.AGENT_NOTICE_DELAY_MS, 10 * 60 * 1000, 'AGENT_NOTICE_DELAY_MS'),

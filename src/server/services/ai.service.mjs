@@ -47,9 +47,9 @@ export function createAiService({repos, config, claims, files, provider}) {
     });
   }
 
-  async function draft(user, claimId) {
+  async function draft(user, claimId, startedBy) {
     const claim = claims.detail(user.id, claimId);
-    const result = await run(user, claimId, buildDraftRequest(claim), parseDraftResult);
+    const result = await run(user, claimId, buildDraftRequest(claim, startedBy), parseDraftResult);
     return {...result, origin: 'ai', notice: 'AI가 쓴 초안이에요. 사실과 다른 내용이나 [확인 필요] 표시가 없는지 확인하고 고쳐 주세요.'};
   }
 

@@ -5,6 +5,7 @@ const toUser = row => row ? {
   emailVerifiedAt: row.email_verified_at,
   aiConsentAt: row.ai_consent_at,
   agentAutoAt: row.agent_auto_at,
+  agentAutoLocale: row.agent_auto_locale,
   noticeMailOffAt: row.notice_mail_off_at,
   createdAt: row.created_at,
 } : null;
@@ -51,8 +52,9 @@ export function createUserRepository(db) {
     },
 
     // When the person left their claims to the agent (it may start by itself). null = off.
-    setAgentAuto(id, autoAt, updatedAt) {
-      db.prepare('UPDATE users SET agent_auto_at = ?, updated_at = ? WHERE id = ?').run(autoAt, updatedAt, id);
+    setAgentAuto(id, autoAt, updatedAt, locale = null) {
+      db.prepare('UPDATE users SET agent_auto_at = ?, updated_at = ?, agent_auto_locale = COALESCE(?, agent_auto_locale) WHERE id = ?')
+        .run(autoAt, updatedAt, locale, id);
     },
 
     // When the person switched the notice emails off. null = they receive them.

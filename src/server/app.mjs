@@ -46,6 +46,8 @@ export function createApp(config, {aiProvider = createAiProvider(config.ai), mai
   // Once a minute: an email for a proposal the agent has been waiting on with nobody there.
   const agentNoticeSweep = setInterval(() => services.agent.notifyWaiting(), 60 * 1000);
   agentNoticeSweep.unref();
+  const agentDueSweep = setInterval(() => void services.agent.checkDue(), config.ai.agentDueSweepMs);
+  agentDueSweep.unref();
 
   async function handle(req, res) {
     const requestId = newId();
@@ -148,8 +150,8 @@ export function createApp(config, {aiProvider = createAiProvider(config.ai), mai
     async close() {
       clearInterval(sessionSweep);
       clearInterval(agentNoticeSweep);
-      services.agent.stop();
-      await new Promise(resolve => server.close(resolve));
+      clearInterval(agentDueSweep);
+      await Promise.all([services.agent.stop(), new Promise(resolve => server.close(resolve))]);
       db.close();
     },
   };
